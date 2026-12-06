@@ -1,6 +1,6 @@
 import { DAILY_SIZE, SIZES, dailyKey, dailySeed } from "./core.js";
-import { autoX, newGame, redo, reset, restore, serialize, undo, useHint, putCat, removeCat, toggleX, CAT, MARK } from "./state.js";
-import { capitalize, clampRange, dailyStreak, formatTime, load, recordStart, recordWin, save, sizeForLevel } from "./stats.js";
+import { autoX, newGame, redo, reset, serialize, takeSavedGame, undo, useHint, putCat, removeCat, toggleX, CAT, MARK } from "./state.js";
+import { capitalize, clampRange, dailyStreak, formatTime, load, recordStart, recordWin, reloadOnce, save, sizeForLevel } from "./stats.js";
 
 const $ = (id) => document.getElementById(id);
 const data = load(window.localStorage);
@@ -65,12 +65,12 @@ function startMode(m, fresh = false) {
   flushWait(false);
   mode = m === "diario" ? "diario" : "libre";
   const key = modeKey(mode);
-  const saved = data.games[key];
+  const saved = fresh ? null : takeSavedGame(data.games, key);
   if (mode === "diario") {
-    game = saved ? restore(saved) : newGame(DAILY_SIZE, dailySeed(dailyKey()), { kind: "diario", key });
+    game = saved || newGame(DAILY_SIZE, dailySeed(dailyKey()), { kind: "diario", key });
     if (!saved) recordStart(data.stats);
-  } else if (saved && !fresh && !saved.won) {
-    game = restore(saved);
+  } else if (saved && !saved.won) {
+    game = saved;
   } else {
     game = newGame(nextLibreSize(), (Date.now() ^ Math.floor(Math.random() * 2 ** 31)) >>> 0, { kind: "libre", key });
     recordStart(data.stats);
@@ -514,5 +514,10 @@ addEventListener("pagehide", persist);
 startMode(mode);
 
 if ("serviceWorker" in navigator && window.top === window && location.protocol === "https:") {
+  const hadController = !!navigator.serviceWorker.controller;
   navigator.serviceWorker.register("sw.js").catch(() => {});
+  navigator.serviceWorker.addEventListener("controllerchange", () => {
+    // An update may reload once. Never on first install, and never again in this session.
+    if (hadController) reloadOnce(window.sessionStorage, () => location.reload());
+  });
 }

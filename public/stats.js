@@ -1,5 +1,6 @@
 // Stats, settings and adaptive level, kept in localStorage. Nothing leaves the device.
 import { SIZES } from "./core.js";
+import { validSave } from "./state.js";
 
 export const SETTINGS_REV = 2;
 export const LEVELS = ["fácil", "medio", "difícil"];
@@ -148,6 +149,30 @@ function migrateSettings(raw) {
   return settings;
 }
 
+
+function scrubGames(games) {
+  const out = {};
+  if (!games || typeof games !== "object") return out;
+  for (const [k, s] of Object.entries(games)) {
+    if (validSave(s)) out[k] = s;
+  }
+  return out;
+}
+
+export const RELOAD_KEY = "michidoku:reloaded";
+
+/** Reload at most once per session. A second call is a no-op so skipWaiting/controllerchange cannot loop. */
+export function reloadOnce(storage, reload) {
+  try {
+    if (storage.getItem(RELOAD_KEY)) return false;
+    storage.setItem(RELOAD_KEY, "1");
+  } catch {
+    return false;
+  }
+  reload();
+  return true;
+}
+
 export function load(storage) {
   try {
     const raw = JSON.parse(storage.getItem(K) || "{}");
@@ -156,8 +181,8 @@ export function load(storage) {
     return {
       settings: migrateSettings(raw),
       stats,
-      games: raw.games || {},
-      current: raw.current || null,
+      games: scrubGames(raw.games),
+      current: raw.current === "libre" || raw.current === "diario" ? raw.current : null,
     };
   } catch {
     return { settings: { ...DEFAULT_SETTINGS }, stats: emptyStats(), games: {}, current: null };

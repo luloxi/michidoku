@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { DEFAULT_SETTINGS, adjustLevel, buckets, dailyStreak, emptyStats, expectedTime, formatTime, load, recordWin, save, sizeForLevel, clampRange, SETTINGS_REV } from "../public/stats.js";
+import { DEFAULT_SETTINGS, RELOAD_KEY, adjustLevel, buckets, dailyStreak, emptyStats, expectedTime, formatTime, load, recordWin, reloadOnce, save, sizeForLevel, clampRange, SETTINGS_REV } from "../public/stats.js";
 
 const game = (o = {}) => ({ puzzle: { size: 6 }, mistakes: 0, hints: 0, bestStreak: 6, elapsed: 90, kind: "libre", key: "6-1", ...o });
 
@@ -65,4 +65,33 @@ test("the size range splits into fácil, medio and difícil, and the level moves
   const s = emptyStats();
   recordWin(s, game({ mistakes: 0, hints: 0, elapsed: 8 }));
   assert.equal(s.level, "medio");
+});
+
+test("load drops invalid saved games instead of keeping them for the next boot", () => {
+  const mem = new Map();
+  const st = { getItem: (k) => mem.get(k) ?? null, setItem: (k, v) => mem.set(k, v) };
+  const cells = Array.from({ length: 6 }, () => Array(6).fill(0));
+  mem.set("michidoku:v1", JSON.stringify({
+    current: "libre",
+    games: {
+      libre: { size: 6, seed: 5, cells, kind: "libre", key: "libre" },
+      "diario-2026-12-06": { size: 7, seed: 1, cells: [[0]] },
+    },
+  }));
+  const data = load(st);
+  assert.ok(data.games.libre);
+  assert.equal(data.games["diario-2026-12-06"], undefined);
+  assert.equal(data.current, "libre");
+});
+
+test("reloadOnce fires at most once per session", () => {
+  const mem = new Map();
+  const st = { getItem: (k) => mem.get(k) ?? null, setItem: (k, v) => mem.set(k, v) };
+  let n = 0;
+  assert.equal(reloadOnce(st, () => n++), true);
+  assert.equal(n, 1);
+  assert.equal(st.getItem(RELOAD_KEY), "1");
+  assert.equal(reloadOnce(st, () => n++), false);
+  assert.equal(reloadOnce(st, () => n++), false);
+  assert.equal(n, 1, "a controllerchange loop must not reload again");
 });

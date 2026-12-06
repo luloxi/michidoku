@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { dailySeed, SIZES, countSolutions, dailyKey, dailyPuzzle, generate, hashSeed, hint, solve, touches, autoMarks, DAILY_SIZE } from "../public/core.js";
 import { BANK } from "../public/puzzles.js";
-import { CAT, EMPTY, MARK, autoX, cats, newGame, redo, restore, reset, serialize, undo, useHint, toggleX, putCat, removeCat } from "../public/state.js";
+import { CAT, EMPTY, MARK, autoX, cats, newGame, redo, restore, reset, serialize, takeSavedGame, undo, useHint, toggleX, putCat, removeCat, validSave } from "../public/state.js";
 
 function validSolution(p) {
   const n = p.size;
@@ -223,13 +223,59 @@ test("hints are always correct from any partial position", () => {
   }
 });
 
-test("a game saves and restores to the same puzzle", () => {
+
+test("a game saves and restores including the puzzle, so a later load does not regenerate", () => {
   const g = newGame(8, 99, { kind: "diario", key: "2026-12-06" });
   toggleX(g, 0, 0);
   g.elapsed = 42;
-  const copy = restore(JSON.parse(JSON.stringify(serialize(g))));
+  const raw = JSON.parse(JSON.stringify(serialize(g)));
+  assert.ok(raw.regions);
+  assert.ok(raw.solution);
+  const copy = restore(raw);
+  assert.ok(copy);
   assert.deepEqual(copy.puzzle, g.puzzle);
   assert.deepEqual(copy.cells, g.cells);
   assert.equal(copy.elapsed, 42);
   assert.equal(copy.kind, "diario");
+});
+
+test("a corrupt last game is discarded once and never retried", () => {
+  const bad = [
+    null,
+    undefined,
+    { size: 7, seed: 1 },
+    { size: 99, seed: 1, cells: [[0]] },
+    { size: 7, seed: "x", cells: Array.from({ length: 7 }, () => Array(7).fill(0)) },
+    { size: 7, seed: 1, cells: Array.from({ length: 7 }, () => [0, 0]) },
+    { size: 7, seed: 1, cells: "nope" },
+    { size: 7, seed: 1, cells: Array.from({ length: 7 }, () => Array(7).fill(0)), mistake: "boom" },
+  ];
+  for (const s of bad) {
+    assert.equal(validSave(s), false, JSON.stringify(s));
+    assert.equal(restore(s), null, "restore must not throw or retry");
+  }
+
+  const games = { libre: { size: 7, seed: 1, cells: [[0], [0]] } };
+  let boots = 0;
+  const boot = () => {
+    boots++;
+    return takeSavedGame(games, "libre");
+  };
+  assert.equal(boot(), null);
+  assert.equal("libre" in games, false, "the bad save is dropped, not kept for the next load");
+  assert.equal(boot(), null);
+  assert.equal(boots, 2);
+  assert.equal(takeSavedGame(games, "libre"), null);
+
+  // A legacy save (size+seed+cells, no regions) still restores, once, to the same puzzle.
+  const legacy = serialize(newGame(6, 5, { kind: "libre", key: "libre" }));
+  delete legacy.regions;
+  delete legacy.solution;
+  const games2 = { libre: legacy };
+  const a = takeSavedGame(games2, "libre");
+  assert.ok(a);
+  assert.equal(a.puzzle.size, 6);
+  assert.equal(games2.libre.size, 6);
+  const b = takeSavedGame(games2, "libre");
+  assert.deepEqual(b.puzzle, a.puzzle);
 });

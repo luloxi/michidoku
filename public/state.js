@@ -1,12 +1,12 @@
 // Michidoku game state: marks, cats, mistakes, undo/redo, hints. No DOM.
-import { generate, hint as nextHint, autoMarks } from "./core.js";
+import { SIZES, generate, hint as nextHint, autoMarks } from "./core.js";
 
 export const EMPTY = 0;
 export const MARK = 1;
 export const CAT = 2;
 
 export function newGame(size, seed, extra = {}) {
-  const puzzle = generate(size, seed);
+  const puzzle = extra.puzzle || generate(size, seed);
   return {
     puzzle,
     kind: extra.kind || "libre",
@@ -172,6 +172,8 @@ export function serialize(g) {
   return {
     size: g.puzzle.size,
     seed: g.puzzle.seed,
+    regions: g.puzzle.regions,
+    solution: g.puzzle.solution,
     kind: g.kind,
     key: g.key,
     cells: g.cells,
@@ -185,11 +187,58 @@ export function serialize(g) {
   };
 }
 
+function gridOf(value, n, cellOk) {
+  if (!Array.isArray(value) || value.length !== n) return false;
+  for (const row of value) {
+    if (!Array.isArray(row) || row.length !== n) return false;
+    for (const v of row) if (!cellOk(v)) return false;
+  }
+  return true;
+}
+
+/** Shape check only: never generates, never throws. */
+export function validSave(s) {
+  if (!s || typeof s !== "object") return false;
+  if (!SIZES.includes(s.size) || !Number.isFinite(s.seed)) return false;
+  if (!gridOf(s.cells, s.size, (v) => v === EMPTY || v === MARK || v === CAT)) return false;
+  if (s.mistake != null) {
+    if (!Array.isArray(s.mistake) || s.mistake.length !== 2) return false;
+    const [r, c] = s.mistake;
+    if (!Number.isInteger(r) || !Number.isInteger(c) || r < 0 || c < 0 || r >= s.size || c >= s.size) return false;
+  }
+  if (s.regions != null && !gridOf(s.regions, s.size, (v) => Number.isInteger(v) && v >= 0 && v < s.size)) return false;
+  if (s.solution != null) {
+    if (!Array.isArray(s.solution) || s.solution.length !== s.size) return false;
+    if (!s.solution.every((c) => Number.isInteger(c) && c >= 0 && c < s.size)) return false;
+  }
+  return true;
+}
+
+function puzzleFromSave(s) {
+  if (s.regions && s.solution) {
+    return {
+      size: s.size,
+      seed: s.seed,
+      regions: s.regions.map((row) => row.slice()),
+      solution: s.solution.slice(),
+    };
+  }
+  try {
+    return generate(s.size, s.seed);
+  } catch {
+    return null;
+  }
+}
+
+/** Rebuild a game from a save. Returns null if the save is invalid; never throws, never retries. */
 export function restore(s) {
-  const g = newGame(s.size, s.seed, { kind: s.kind, key: s.key });
+  if (!validSave(s)) return null;
+  const puzzle = puzzleFromSave(s);
+  if (!puzzle) return null;
+  const g = newGame(s.size, s.seed, { kind: s.kind, key: s.key, puzzle });
   Object.assign(g, {
-    cells: s.cells,
-    mistake: s.mistake,
+    cells: s.cells.map((row) => row.slice()),
+    mistake: s.mistake ? [...s.mistake] : null,
     streak: s.streak || 0,
     bestStreak: s.bestStreak || 0,
     mistakes: s.mistakes || 0,
@@ -197,5 +246,16 @@ export function restore(s) {
     elapsed: s.elapsed || 0,
     won: !!s.won,
   });
+  return g;
+}
+
+/** Take a stored game, or drop it once if it cannot be restored. */
+export function takeSavedGame(games, key) {
+  if (!games || !Object.prototype.hasOwnProperty.call(games, key)) return null;
+  const g = restore(games[key]);
+  if (!g) {
+    delete games[key];
+    return null;
+  }
   return g;
 }

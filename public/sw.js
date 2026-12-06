@@ -1,5 +1,5 @@
 // Offline cache. Bump V when files change.
-const V = "michidoku-2";
+const V = "michidoku-3";
 const FILES = ["./", "index.html", "style.css", "app.js", "core.js", "puzzles.js", "state.js", "stats.js", "favicon.svg", "manifest.webmanifest", "icons/icon-192.png", "icons/icon-512.png"];
 self.addEventListener("install", (e) => {
   e.waitUntil(caches.open(V).then((c) => c.addAll(FILES)).then(() => self.skipWaiting()));
