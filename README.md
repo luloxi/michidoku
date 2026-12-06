@@ -2,9 +2,11 @@
 
 Un gato por fila, por columna y por zona, y ninguno toca a otro (ni en diagonal). Sin anuncios, sin cuentas, sin rastreo.
 
+- Un toque marca o saca la X, un doble toque pone el gato, y un toque sobre un gato lo saca.
+- Al poner un gato bien, se marcan solas las casillas que ya no pueden usarse (se puede apagar en Ajustes).
 - Pistas, deshacer, rehacer y Xs automáticas: siempre gratis e ilimitadas.
-- Un gato mal puesto se marca en rojo y bloquea el tablero hasta retirarlo. Los errores solo se cuentan en las estadísticas.
-- Puzzle diario (7×7) igual para todos según la fecha, y tamaños de 5×5 a 9×9.
+- Un gato mal puesto se pone rojo. Se saca tocándolo. Los errores solo se cuentan en las estadísticas.
+- Puzzle diario (7×7) igual para todos según la fecha. En Jugar el tamaño (de 5×5 a 12×12) sigue tu nivel: fácil, medio o difícil. El rango se elige en Ajustes.
 - Todo se guarda en el navegador (`localStorage`).
 
 Sitio: https://michidoku.lulox.com.ar

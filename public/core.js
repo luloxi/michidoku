@@ -1,7 +1,9 @@
 // Michidoku core: puzzle generation, solving, hints. Pure functions, no DOM.
 // Deterministic: the same seed gives the same puzzle on every device.
+// Sizes 10-12 use a precomputed unique bank so a phone never waits to generate.
+import { BANK } from "./puzzles.js";
 
-export const SIZES = [5, 6, 7, 8, 9];
+export const SIZES = [5, 6, 7, 8, 9, 10, 11, 12];
 
 export function hashSeed(str) {
   let h = 2166136261;
@@ -186,6 +188,7 @@ function refine(regions, layout, rand, steps) {
  * Returns { size, seed, regions, solution } with solution[row] = col.
  */
 export function generate(size, seed) {
+  if (size >= 10) return fromBank(size, seed);
   const rand = rng(seed ^ Math.imul(size, 2654435761));
   for (let attempt = 0; attempt < 400; attempt++) {
     const layout = randomLayout(size, rand);
@@ -194,6 +197,15 @@ export function generate(size, seed) {
     if (refine(regions, layout, rand, 600) === 1 && countSolutions(regions, 2) === 1) return { size, seed, regions, solution: layout };
   }
   throw new Error("no se pudo generar un puzzle");
+}
+
+
+function fromBank(size, seed) {
+  const list = BANK[size];
+  if (!list || !list.length) throw new Error("no se pudo generar un puzzle");
+  const i = hashSeed(`michi-bank-${size}-${seed}`) % list.length;
+  const p = list[i];
+  return { size, seed, regions: p.regions.map((row) => row.slice()), solution: p.solution.slice() };
 }
 
 export function dailyKey(date = new Date()) {

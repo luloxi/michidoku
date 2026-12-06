@@ -1,4 +1,4 @@
-// Michidoku game state: taps, mistakes, undo/redo, hints. No DOM.
+// Michidoku game state: marks, cats, mistakes, undo/redo, hints. No DOM.
 import { generate, hint as nextHint, autoMarks } from "./core.js";
 
 export const EMPTY = 0;
@@ -44,57 +44,66 @@ function checkWin(g) {
   return g.won;
 }
 
-function placeCat(g, r, c) {
+function fillAutoX(g) {
+  for (const [r, c] of autoMarks(g.puzzle.regions, cats(g))) {
+    if (g.cells[r][c] === EMPTY) g.cells[r][c] = MARK;
+  }
+}
+
+function applyCat(g, r, c, autoFill) {
   g.cells[r][c] = CAT;
   if (g.puzzle.solution[r] === c) {
     g.mistake = null;
-    return true;
+    g.streak++;
+    g.bestStreak = Math.max(g.bestStreak, g.streak);
+    if (autoFill) fillAutoX(g);
+    if (checkWin(g)) return { type: "win", streak: g.streak, cell: [r, c] };
+    return { type: "cat", streak: g.streak, region: g.puzzle.regions[r][c], row: r, col: c };
   }
   g.mistake = [r, c];
-  return false;
+  g.mistakes++;
+  g.streak = 0;
+  return { type: "mistake", cell: [r, c] };
 }
 
-/** Tap cycles: empty, X, cat. A wrong cat blocks everything else until it is removed. */
-export function tap(g, r, c) {
+/** Single tap: empty ↔ X. Notes stay free even while a wrong cat is on the board. */
+export function toggleX(g, r, c) {
   if (g.won) return { type: "none" };
-  g.pending = null;
   const isMistake = g.mistake && g.mistake[0] === r && g.mistake[1] === c;
-  if (g.mistake && !isMistake) return { type: "blocked" };
+  if (isMistake) return removeCat(g, r, c);
+  if (g.cells[r][c] === CAT) return { type: "none" };
+  g.pending = null;
   push(g);
-  if (isMistake) {
-    g.cells[r][c] = EMPTY;
-    g.mistake = null;
-    return { type: "retired" };
-  }
-  const v = g.cells[r][c];
-  if (v === EMPTY) {
-    g.cells[r][c] = MARK;
-    return { type: "mark" };
-  }
-  if (v === CAT) {
+  if (g.cells[r][c] === MARK) {
     g.cells[r][c] = EMPTY;
     return { type: "clear" };
   }
-  if (placeCat(g, r, c)) {
-    g.streak++;
-    g.bestStreak = Math.max(g.bestStreak, g.streak);
-    if (checkWin(g)) return { type: "win", streak: g.streak };
-    return { type: "cat", streak: g.streak, ...completed(g, r, c) };
-  }
-  g.mistakes++;
-  g.streak = 0;
-  return { type: "mistake" };
+  g.cells[r][c] = MARK;
+  return { type: "mark" };
 }
 
-/** Which lines or regions this cat just completed (for little celebrations). */
-function completed(g, r, c) {
-  return { region: g.puzzle.regions[r][c], row: r, col: c };
+/** Double tap: place a cat. A wrong cat already on the board must be removed first. */
+export function putCat(g, r, c, opts = {}) {
+  if (g.won) return { type: "none" };
+  const isMistake = g.mistake && g.mistake[0] === r && g.mistake[1] === c;
+  if (isMistake) return removeCat(g, r, c);
+  if (g.mistake) return { type: "blocked" };
+  if (g.cells[r][c] === CAT) return { type: "none" };
+  g.pending = null;
+  push(g);
+  return applyCat(g, r, c, !!opts.autoX);
 }
 
-export function retire(g) {
-  if (!g.mistake) return { type: "none" };
-  const [r, c] = g.mistake;
-  return tap(g, r, c);
+/** Tap on a placed cat (including a red one) removes it. */
+export function removeCat(g, r, c) {
+  if (g.won || g.cells[r][c] !== CAT) return { type: "none" };
+  const isMistake = g.mistake && g.mistake[0] === r && g.mistake[1] === c;
+  if (g.mistake && !isMistake) return { type: "blocked" };
+  g.pending = null;
+  push(g);
+  g.cells[r][c] = EMPTY;
+  g.mistake = null;
+  return { type: isMistake ? "retired" : "clear" };
 }
 
 export function undo(g) {
@@ -131,16 +140,16 @@ export function reset(g) {
  * Hint, free and unlimited. First call explains the next deduction and highlights it,
  * second call in a row puts the cat there.
  */
-export function useHint(g) {
+export function useHint(g, opts = {}) {
   if (g.won) return { type: "none" };
   if (g.mistake) return { type: "retire-first", cell: g.mistake };
   const p = g.pending;
   if (p && g.cells[p.cell[0]][p.cell[1]] !== CAT) {
+    const [r, c] = p.cell;
     push(g);
-    g.cells[p.cell[0]][p.cell[1]] = CAT;
+    const ev = applyCat(g, r, c, !!opts.autoX);
     g.pending = null;
-    if (checkWin(g)) return { type: "win", streak: g.streak, cell: p.cell };
-    return { type: "revealed", cell: p.cell };
+    return ev.type === "win" ? ev : { type: "revealed", cell: p.cell };
   }
   const h = nextHint(g.puzzle.regions, cats(g), g.puzzle.solution);
   if (!h) return { type: "none" };

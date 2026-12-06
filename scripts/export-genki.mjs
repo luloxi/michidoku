@@ -8,7 +8,7 @@ if (!target) throw new Error("Falta la ruta de Genki");
 const out = join(target, "public/games/michidoku");
 rmSync(out, { recursive: true, force: true });
 mkdirSync(out, { recursive: true });
-for (const f of ["style.css", "app.js", "core.js", "state.js", "stats.js", "favicon.svg"]) cpSync(join("public", f), join(out, f));
+for (const f of ["style.css", "app.js", "core.js", "state.js", "stats.js", "puzzles.js", "favicon.svg"]) cpSync(join("public", f), join(out, f));
 // Genki has its own shell, offline cache and install flow: no manifest, icons or service worker here.
 const html = readFileSync("public/index.html", "utf8")
   .split("\n")

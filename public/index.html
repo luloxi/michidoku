@@ -41,6 +41,7 @@
   <section class="info" aria-live="off">
     <span class="chip" id="timer">0:00</span>
     <span class="chip streak" id="streak" hidden></span>
+    <span class="chip" id="level" title="Nivel">Fácil</span>
     <span class="chip" id="faults" title="Errores">Errores 0</span>
     <button type="button" id="btn-new" class="chip chip-btn">Nuevo</button>
   </section>
@@ -50,9 +51,9 @@
   </div>
 
   <p id="msg" class="msg" role="status" aria-live="polite">&nbsp;</p>
+  <p id="how" class="how">Un toque marca X, un doble toque pone el gato.</p>
 
   <section class="tools" id="tools">
-    <button type="button" id="btn-retire" class="tool retire" hidden>Retirar el gato rojo</button>
     <button type="button" id="btn-undo" class="tool" data-help="0"><span>↶</span>Deshacer</button>
     <button type="button" id="btn-redo" class="tool" data-help="0"><span>↷</span>Rehacer</button>
     <button type="button" id="btn-hint" class="tool" data-help="1"><span>✦</span>Pista</button>

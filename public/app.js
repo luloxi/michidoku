@@ -1,18 +1,21 @@
 import { DAILY_SIZE, SIZES, dailyKey, dailySeed } from "./core.js";
-import { autoX, newGame, redo, reset, restore, retire, serialize, tap, undo, useHint, CAT, MARK } from "./state.js";
-import { dailyStreak, formatTime, load, recordStart, recordWin, save } from "./stats.js";
+import { autoX, newGame, redo, reset, restore, serialize, undo, useHint, putCat, removeCat, toggleX, CAT, MARK } from "./state.js";
+import { capitalize, clampRange, dailyStreak, formatTime, load, recordStart, recordWin, save, sizeForLevel } from "./stats.js";
 
 const $ = (id) => document.getElementById(id);
 const data = load(window.localStorage);
 let game = null;
-let mode = data.current || "diario";
+let mode = data.current === "libre" ? "libre" : "diario";
 let lastMsg = "";
 let focus = null;
 let cellEls = [];
+let wait = null;
+const TAP_MS = 280;
 
 const GOOD = ["¡Miau!", "Así se hace", "Buen ojo", "Justo ahí", "Prolijo", "¡Qué olfato!", "Perfecto", "Eso, eso", "Dulce", "Michi feliz"];
 const BAD = ["Fallaste, ahí no va", "Uy, ahí no iba", "Casi, pero ahí no"];
 const STREAKS = { 3: "Racha de 3", 5: "Racha de 5, ¡en llamas!", 8: "Racha de 8, ¡imparable!" };
+const HOW = "Un toque marca X, un doble toque pone el gato.";
 
 // ---------- sound (off with the toggle, never on its own before a tap) ----------
 let actx = null;
@@ -50,20 +53,26 @@ function persist() {
 }
 
 function modeKey(m) {
-  return m === "diario" ? `diario-${dailyKey()}` : `libre-${m}`;
+  return m === "diario" ? `diario-${dailyKey()}` : "libre";
+}
+
+function nextLibreSize() {
+  const [lo, hi] = clampRange(data.settings.sizeMin, data.settings.sizeMax);
+  return sizeForLevel(lo, hi, data.stats.level, data.stats.won);
 }
 
 function startMode(m, fresh = false) {
-  mode = m;
-  const key = modeKey(m);
+  flushWait(false);
+  mode = m === "diario" ? "diario" : "libre";
+  const key = modeKey(mode);
   const saved = data.games[key];
-  if (m === "diario") {
+  if (mode === "diario") {
     game = saved ? restore(saved) : newGame(DAILY_SIZE, dailySeed(dailyKey()), { kind: "diario", key });
     if (!saved) recordStart(data.stats);
   } else if (saved && !fresh && !saved.won) {
     game = restore(saved);
   } else {
-    game = newGame(m, (Date.now() ^ Math.floor(Math.random() * 2 ** 31)) >>> 0, { kind: "libre", key });
+    game = newGame(nextLibreSize(), (Date.now() ^ Math.floor(Math.random() * 2 ** 31)) >>> 0, { kind: "libre", key });
     recordStart(data.stats);
   }
   focus = null;
@@ -84,13 +93,13 @@ function renderModes() {
     b.type = "button";
     b.className = "mode";
     b.setAttribute("aria-pressed", String(mode === m));
-    b.innerHTML = `${label}${small ? `<small>${small}</small>` : ""}${done ? '<span class="dot" title="Resuelto"></span>' : ""}`;
+    b.innerHTML = `${label}${small ? `<small> ${small}</small>` : ""}${done ? '<span class="dot" title="Resuelto"></span>' : ""}`;
     b.onclick = () => mode !== m && startMode(m);
     el.append(b);
   };
   const st = dailyStreak(data.stats.daily, today);
   mk("diario", "Hoy", st > 0 ? `${st} 🔥` : "", !!data.stats.daily[today]);
-  SIZES.forEach((n) => mk(n, `${n}×${n}`, "", false));
+  mk("libre", "Jugar", `${game && mode === "libre" ? `${game.puzzle.size}×${game.puzzle.size}` : ""}`.trim(), false);
 }
 
 function buildBoard() {
@@ -112,8 +121,10 @@ function buildBoard() {
       if (c === 0 || g[r][c - 1] !== g[r][c]) el.classList.add("bl");
       if (r === n - 1 || g[r + 1][c] !== g[r][c]) el.classList.add("bb");
       if (c === n - 1 || g[r][c + 1] !== g[r][c]) el.classList.add("br");
-      el.onclick = () => onTap(r, c);
-      el.onkeydown = (e) => arrowNav(e, r, c);
+      el.addEventListener("pointerup", (e) => onPointer(e, r, c));
+      el.addEventListener("dblclick", (e) => e.preventDefault());
+      el.addEventListener("contextmenu", (e) => e.preventDefault());
+      el.onkeydown = (e) => onKey(e, r, c);
       b.append(el);
       cellEls.push(el);
     }
@@ -129,6 +140,19 @@ function arrowNav(e, r, c) {
   if (rr < 0 || cc < 0 || rr >= n || cc >= n) return;
   e.preventDefault();
   cellEls[rr * n + cc].focus();
+}
+
+function onKey(e, r, c) {
+  arrowNav(e, r, c);
+  if (e.key === " " || e.key === "Spacebar") {
+    e.preventDefault();
+    flushWait(false);
+    applyEvent(toggleX(game, r, c), r, c);
+  } else if (e.key === "Enter") {
+    e.preventDefault();
+    flushWait(false);
+    applyEvent(putCat(game, r, c, { autoX: data.settings.autoX }), r, c);
+  }
 }
 
 function inFocus(r, c) {
@@ -167,7 +191,8 @@ function paint(fx = {}) {
   const s = $("streak");
   s.hidden = game.streak < 2;
   s.textContent = `Racha ×${game.streak}`;
-  $("btn-retire").hidden = !game.mistake;
+  $("level").textContent = capitalize(data.stats.level);
+  $("level").title = mode === "diario" ? `Nivel ${data.stats.level}. El diario es siempre 7×7.` : `${game.puzzle.size}×${game.puzzle.size}`;
   $("btn-undo").disabled = !game.past.length || game.won;
   $("btn-redo").disabled = !game.future.length || game.won;
   $("btn-hint").disabled = game.won;
@@ -220,7 +245,43 @@ function confetti() {
   }
 }
 
-// ---------- actions ----------
+// ---------- input: one tap = X, quick double tap = cat, no X flash in between ----------
+function flushWait(apply = true) {
+  if (!wait) return;
+  const { r, c, timer } = wait;
+  clearTimeout(timer);
+  wait = null;
+  if (apply) applyEvent(toggleX(game, r, c), r, c);
+}
+
+function onPointer(e, r, c) {
+  if (e.button && e.button !== 0) return;
+  if (e.pointerType === "mouse" && e.button !== 0) return;
+  e.preventDefault();
+  if (game.won) return;
+  const v = game.cells[r][c];
+  if (v === CAT) {
+    flushWait(true);
+    applyEvent(removeCat(game, r, c), r, c);
+    return;
+  }
+  if (wait && wait.r === r && wait.c === c) {
+    clearTimeout(wait.timer);
+    wait = null;
+    applyEvent(putCat(game, r, c, { autoX: data.settings.autoX }), r, c);
+    return;
+  }
+  flushWait(true);
+  wait = {
+    r,
+    c,
+    timer: setTimeout(() => {
+      wait = null;
+      applyEvent(toggleX(game, r, c), r, c);
+    }, TAP_MS),
+  };
+}
+
 function afterCat(ev, r, c) {
   const cel = data.settings.celebrations;
   if (cel) {
@@ -228,35 +289,37 @@ function afterCat(ev, r, c) {
     say(STREAKS[ev.streak] || pick(GOOD), "good");
   } else say("");
   sfx.cat(ev.streak);
-  if (data.settings.autoX) autoX(game);
 }
 
-function onTap(r, c) {
-  const ev = tap(game, r, c);
-  focus = null;
+function applyEvent(ev, r, c) {
+  if (ev.type !== "hint" && ev.type !== "none") focus = null;
   switch (ev.type) {
+    case "none":
+      return;
     case "cat":
       afterCat(ev, r, c);
       break;
     case "win":
-      if (data.settings.autoX) autoX(game);
-      return finish([r, c]);
+      return finish(ev.cell || [r, c]);
     case "mistake":
-      say(`${pick(BAD)}. Retirá el gato rojo.`, "bad");
+      say(pick(BAD), "bad");
       sfx.bad();
       break;
     case "blocked":
-      say("Primero retirá el gato rojo", "bad");
-      sfx.bad();
+      // The red cat is already obvious. No extra banner or button.
       break;
     case "retired":
-      say("Listo, seguí", "");
+      say("");
+      break;
+    case "mark":
+    case "clear":
+      if (!$("msg").classList.contains("hint")) say("");
       break;
     default:
-      say("");
+      if (!$("msg").classList.contains("hint")) say("");
   }
   persist();
-  paint({ pop: ev.type === "cat" ? [r, c] : null, shake: ev.type === "mistake" || ev.type === "blocked" ? (game.mistake || [r, c]) : null });
+  paint({ pop: ev.type === "cat" ? [r, c] : null, shake: ev.type === "mistake" ? ev.cell || [r, c] : null });
 }
 
 function finish(cell) {
@@ -281,6 +344,8 @@ function showWin(res) {
   if (g.bestStreak >= 3) badges.push(`<span class="badge">Mejor racha ×${g.bestStreak}</span>`);
   if (res.newBest) badges.push('<span class="badge gold">Nuevo récord</span>');
   if (st > 0) badges.push(`<span class="badge gold">${st} ${st === 1 ? "día seguido" : "días seguidos"} 🔥</span>`);
+  if (res.levelChanged) badges.push(`<span class="badge gold">${capitalize(res.level)}</span>`);
+  else badges.push(`<span class="badge">${capitalize(res.level)}</span>`);
   const d = $("dlg-win");
   d.innerHTML = `<div class="win">
     <svg class="win-cat" aria-hidden="true"><use href="#cat"/></svg>
@@ -295,18 +360,13 @@ function showWin(res) {
     const a = e.target.closest("[data-act]")?.dataset.act;
     if (!a) return;
     d.close();
-    if (a === "next") startMode(g.kind === "diario" ? 6 : g.puzzle.size, true);
+    if (a === "next") startMode("libre", true);
   };
   if (!d.open) d.showModal();
 }
 
-$("btn-retire").onclick = () => {
-  retire(game);
-  say("Listo, seguí");
-  persist();
-  paint();
-};
 $("btn-undo").onclick = () => {
+  flushWait(false);
   if (undo(game)) {
     focus = null;
     say("");
@@ -315,6 +375,7 @@ $("btn-undo").onclick = () => {
   }
 };
 $("btn-redo").onclick = () => {
+  flushWait(false);
   if (redo(game)) {
     focus = null;
     say("");
@@ -323,6 +384,7 @@ $("btn-redo").onclick = () => {
   }
 };
 $("btn-reset").onclick = () => {
+  flushWait(false);
   if (reset(game)) {
     focus = null;
     say("Tablero limpio");
@@ -331,35 +393,39 @@ $("btn-reset").onclick = () => {
   }
 };
 $("btn-autox").onclick = () => {
+  flushWait(true);
   const k = autoX(game);
   say(k ? "Marqué las casillas descartadas" : "No hay nada más para marcar");
   persist();
   paint();
 };
 $("btn-hint").onclick = () => {
-  const h = useHint(game);
+  flushWait(true);
+  const h = useHint(game, { autoX: data.settings.autoX });
   if (h.type === "hint") {
     focus = { ...h.focus, cell: h.cell };
     say(`${h.why} Tocá Pista otra vez y lo pongo.`, "hint");
+    persist();
+    paint();
   } else if (h.type === "retire-first") {
-    say("Primero retirá el gato rojo", "bad");
-  } else if (h.type === "revealed" || h.type === "win") {
-    focus = null;
-    sparkle(h.cell[0], h.cell[1]);
-    say("Ahí va", "good");
-    sfx.cat(1);
-    if (h.type === "win") {
-      persist();
-      paint({ pop: h.cell });
-      return finish(h.cell);
+    say("Ese gato no iba", "bad");
+  } else if (h.type === "revealed" || h.type === "win" || h.type === "cat") {
+    applyEvent(h.type === "win" || h.type === "cat" ? h : { type: h.type, cell: h.cell }, h.cell[0], h.cell[1]);
+    if (h.type === "revealed") {
+      focus = null;
+      sparkle(h.cell[0], h.cell[1]);
+      say("Ahí va", "good");
+      sfx.cat(1);
     }
   }
-  persist();
-  paint({ pop: h.type === "revealed" ? h.cell : null });
 };
-$("btn-new").onclick = () => startMode(mode, true);
+$("btn-new").onclick = () => startMode("libre", true);
 
 // ---------- settings and stats ----------
+function sizeOptions(sel) {
+  return SIZES.map((n) => `<option value="${n}" ${n === sel ? "selected" : ""}>${n}×${n}</option>`).join("");
+}
+
 $("btn-settings").onclick = () => {
   const s = data.settings;
   const d = $("dlg-settings");
@@ -368,11 +434,31 @@ $("btn-settings").onclick = () => {
     ${row("sound", "Sonido", "Un toque suave al acertar")}
     ${row("celebrations", "Festejos", "Mensajes, brillos y confeti")}
     ${row("helps", "Ayudas", "Pista y Xs automáticas, siempre gratis")}
-    ${row("autoX", "Xs solas", "Marca lo descartado con cada acierto")}
+    ${row("autoX", "Xs solas", "Al poner un gato, marca lo que queda descartado")}
+    <div class="range">
+      <span>Tamaños<small>El diario es siempre 7×7. En Jugar el tamaño sigue tu nivel, dentro de este rango.</small></span>
+      <div class="range-picks">
+        <label>De <select id="size-min" data-k="sizeMin">${sizeOptions(s.sizeMin)}</select></label>
+        <label>a <select id="size-max" data-k="sizeMax">${sizeOptions(s.sizeMax)}</select></label>
+      </div>
+      <p class="now">Ahora: ${capitalize(data.stats.level)}</p>
+    </div>
+    <p class="now">${HOW}</p>
     <div class="close-row"><button type="button" class="btn" data-act="close">Listo</button></div>`;
+  const syncRange = () => {
+    let lo = Number(d.querySelector("#size-min").value);
+    let hi = Number(d.querySelector("#size-max").value);
+    [lo, hi] = clampRange(lo, hi);
+    s.sizeMin = lo;
+    s.sizeMax = hi;
+    d.querySelector("#size-min").value = String(lo);
+    d.querySelector("#size-max").value = String(hi);
+    persist();
+  };
   d.onchange = (e) => {
     const k = e.target.dataset.k;
     if (!k) return;
+    if (k === "sizeMin" || k === "sizeMax") return syncRange();
     s[k] = e.target.checked;
     persist();
     paint();
@@ -391,10 +477,10 @@ $("btn-stats").onclick = () => {
   const d = $("dlg-stats");
   d.innerHTML = `<h2>Estadísticas</h2>
     <div class="stat-grid">
+      <div class="stat"><b>${capitalize(st.level)}</b><small>nivel</small></div>
       <div class="stat"><b>${streak}</b><small>días seguidos</small></div>
       <div class="stat"><b>${st.won}</b><small>resueltos</small></div>
       <div class="stat"><b>${st.noHintWins}</b><small>sin pistas</small></div>
-      <div class="stat"><b>${st.bestStreak}</b><small>mejor racha</small></div>
       <div class="stat"><b>${st.hints}</b><small>pistas usadas</small></div>
       <div class="stat"><b>${st.mistakes}</b><small>errores</small></div>
     </div>
@@ -425,7 +511,7 @@ document.addEventListener("visibilitychange", () => {
 addEventListener("pagehide", persist);
 
 // ---------- go ----------
-startMode(SIZES.includes(Number(mode)) ? Number(mode) : "diario");
+startMode(mode);
 
 if ("serviceWorker" in navigator && window.top === window && location.protocol === "https:") {
   navigator.serviceWorker.register("sw.js").catch(() => {});
