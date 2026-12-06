@@ -1,0 +1,192 @@
+// Michidoku game state: taps, mistakes, undo/redo, hints. No DOM.
+import { generate, hint as nextHint, autoMarks } from "./core.js";
+
+export const EMPTY = 0;
+export const MARK = 1;
+export const CAT = 2;
+
+export function newGame(size, seed, extra = {}) {
+  const puzzle = generate(size, seed);
+  return {
+    puzzle,
+    kind: extra.kind || "libre",
+    key: extra.key || `${size}-${seed}`,
+    cells: Array.from({ length: size }, () => new Array(size).fill(EMPTY)),
+    mistake: null,
+    past: [],
+    future: [],
+    streak: 0,
+    bestStreak: 0,
+    mistakes: 0,
+    hints: 0,
+    elapsed: 0,
+    won: false,
+    pending: null,
+  };
+}
+
+const snap = (g) => ({ cells: g.cells.map((r) => r.slice()), mistake: g.mistake ? [...g.mistake] : null });
+
+function push(g) {
+  g.past.push(snap(g));
+  if (g.past.length > 500) g.past.shift();
+  g.future = [];
+}
+
+export function cats(g) {
+  const out = [];
+  g.cells.forEach((row, r) => row.forEach((v, c) => v === CAT && !(g.mistake && g.mistake[0] === r && g.mistake[1] === c) && out.push([r, c])));
+  return out;
+}
+
+function checkWin(g) {
+  if (!g.mistake && cats(g).length === g.puzzle.size) g.won = true;
+  return g.won;
+}
+
+function placeCat(g, r, c) {
+  g.cells[r][c] = CAT;
+  if (g.puzzle.solution[r] === c) {
+    g.mistake = null;
+    return true;
+  }
+  g.mistake = [r, c];
+  return false;
+}
+
+/** Tap cycles: empty, X, cat. A wrong cat blocks everything else until it is removed. */
+export function tap(g, r, c) {
+  if (g.won) return { type: "none" };
+  g.pending = null;
+  const isMistake = g.mistake && g.mistake[0] === r && g.mistake[1] === c;
+  if (g.mistake && !isMistake) return { type: "blocked" };
+  push(g);
+  if (isMistake) {
+    g.cells[r][c] = EMPTY;
+    g.mistake = null;
+    return { type: "retired" };
+  }
+  const v = g.cells[r][c];
+  if (v === EMPTY) {
+    g.cells[r][c] = MARK;
+    return { type: "mark" };
+  }
+  if (v === CAT) {
+    g.cells[r][c] = EMPTY;
+    return { type: "clear" };
+  }
+  if (placeCat(g, r, c)) {
+    g.streak++;
+    g.bestStreak = Math.max(g.bestStreak, g.streak);
+    if (checkWin(g)) return { type: "win", streak: g.streak };
+    return { type: "cat", streak: g.streak, ...completed(g, r, c) };
+  }
+  g.mistakes++;
+  g.streak = 0;
+  return { type: "mistake" };
+}
+
+/** Which lines or regions this cat just completed (for little celebrations). */
+function completed(g, r, c) {
+  return { region: g.puzzle.regions[r][c], row: r, col: c };
+}
+
+export function retire(g) {
+  if (!g.mistake) return { type: "none" };
+  const [r, c] = g.mistake;
+  return tap(g, r, c);
+}
+
+export function undo(g) {
+  const s = g.past.pop();
+  if (!s || g.won) return false;
+  g.future.push(snap(g));
+  g.cells = s.cells;
+  g.mistake = s.mistake;
+  g.pending = null;
+  return true;
+}
+
+export function redo(g) {
+  const s = g.future.pop();
+  if (!s || g.won) return false;
+  g.past.push(snap(g));
+  g.cells = s.cells;
+  g.mistake = s.mistake;
+  g.pending = null;
+  return true;
+}
+
+export function reset(g) {
+  if (g.won) return false;
+  push(g);
+  g.cells = g.cells.map((row) => row.map(() => EMPTY));
+  g.mistake = null;
+  g.streak = 0;
+  g.pending = null;
+  return true;
+}
+
+/**
+ * Hint, free and unlimited. First call explains the next deduction and highlights it,
+ * second call in a row puts the cat there.
+ */
+export function useHint(g) {
+  if (g.won) return { type: "none" };
+  if (g.mistake) return { type: "retire-first", cell: g.mistake };
+  const p = g.pending;
+  if (p && g.cells[p.cell[0]][p.cell[1]] !== CAT) {
+    push(g);
+    g.cells[p.cell[0]][p.cell[1]] = CAT;
+    g.pending = null;
+    if (checkWin(g)) return { type: "win", streak: g.streak, cell: p.cell };
+    return { type: "revealed", cell: p.cell };
+  }
+  const h = nextHint(g.puzzle.regions, cats(g), g.puzzle.solution);
+  if (!h) return { type: "none" };
+  g.hints++;
+  g.pending = h;
+  return { type: "hint", ...h };
+}
+
+/** Fill X on everything the placed cats rule out. Marks are notes, free to change. */
+export function autoX(g) {
+  if (g.won || g.mistake) return 0;
+  const todo = autoMarks(g.puzzle.regions, cats(g)).filter(([r, c]) => g.cells[r][c] === EMPTY);
+  if (!todo.length) return 0;
+  push(g);
+  for (const [r, c] of todo) g.cells[r][c] = MARK;
+  return todo.length;
+}
+
+export function serialize(g) {
+  return {
+    size: g.puzzle.size,
+    seed: g.puzzle.seed,
+    kind: g.kind,
+    key: g.key,
+    cells: g.cells,
+    mistake: g.mistake,
+    streak: g.streak,
+    bestStreak: g.bestStreak,
+    mistakes: g.mistakes,
+    hints: g.hints,
+    elapsed: g.elapsed,
+    won: g.won,
+  };
+}
+
+export function restore(s) {
+  const g = newGame(s.size, s.seed, { kind: s.kind, key: s.key });
+  Object.assign(g, {
+    cells: s.cells,
+    mistake: s.mistake,
+    streak: s.streak || 0,
+    bestStreak: s.bestStreak || 0,
+    mistakes: s.mistakes || 0,
+    hints: s.hints || 0,
+    elapsed: s.elapsed || 0,
+    won: !!s.won,
+  });
+  return g;
+}

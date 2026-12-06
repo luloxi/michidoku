@@ -1,0 +1,8 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "michidoku",
+  "compatibility_date": "2026-10-01",
+  "assets": { "directory": "public", "not_found_handling": "single-page-application" },
+  "workers_dev": true,
+  "routes": [{ "pattern": "michidoku.lulox.com.ar", "custom_domain": true }]
+}

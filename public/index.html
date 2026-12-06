@@ -1,0 +1,71 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Michidoku</title>
+<meta name="description" content="Un gato por fila, por columna y por zona, sin que se toquen. Sin anuncios, con deshacer libre.">
+<meta name="theme-color" content="#fbf6ef" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#17141c" media="(prefers-color-scheme: dark)">
+<link rel="icon" href="favicon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+  <symbol id="cat" viewBox="0 0 32 32">
+    <path d="M4.5 15 6.8 3.2 14 8.2q2-.4 4 0l7.2-5L27.5 15q1 11-11.5 12T4.5 15Z" fill="currentColor"/>
+    <circle cx="11.5" cy="16.5" r="1.9" fill="var(--cat-eye)"/>
+    <circle cx="20.5" cy="16.5" r="1.9" fill="var(--cat-eye)"/>
+    <path d="m14.6 19.8 2.8 0-1.4 1.7Z" fill="var(--cat-nose)"/>
+    <path d="M7 20.5 2.5 19.5M7 22.5l-4.5 1.5M25 20.5l4.5-1M25 22.5l4.5 1.5" stroke="currentColor" stroke-width="1.2" stroke-linecap="round" fill="none"/>
+  </symbol>
+</svg>
+
+<main id="app">
+  <header class="top">
+    <h1><svg class="logo" aria-hidden="true"><use href="#cat"/></svg>Michidoku</h1>
+    <div class="top-actions">
+      <button type="button" id="btn-stats" class="icon-btn" aria-label="Estadísticas" title="Estadísticas">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 20V10M12 20V4M19 20v-7" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" fill="none"/></svg>
+      </button>
+      <button type="button" id="btn-settings" class="icon-btn" aria-label="Ajustes" title="Ajustes">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h10M18 7h2M4 17h2M10 17h10" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" fill="none"/><circle cx="16" cy="7" r="2.2" fill="none" stroke="currentColor" stroke-width="2"/><circle cx="8" cy="17" r="2.2" fill="none" stroke="currentColor" stroke-width="2"/></svg>
+      </button>
+    </div>
+  </header>
+
+  <nav class="modes" id="modes" aria-label="Modo"></nav>
+
+  <section class="info" aria-live="off">
+    <span class="chip" id="timer">0:00</span>
+    <span class="chip streak" id="streak" hidden></span>
+    <span class="chip" id="faults" title="Errores">Errores 0</span>
+    <button type="button" id="btn-new" class="chip chip-btn">Nuevo</button>
+  </section>
+
+  <div class="board-wrap">
+    <div id="board" class="board" role="grid" aria-label="Tablero"></div>
+  </div>
+
+  <p id="msg" class="msg" role="status" aria-live="polite">&nbsp;</p>
+
+  <section class="tools" id="tools">
+    <button type="button" id="btn-retire" class="tool retire" hidden>Retirar el gato rojo</button>
+    <button type="button" id="btn-undo" class="tool" data-help="0"><span>↶</span>Deshacer</button>
+    <button type="button" id="btn-redo" class="tool" data-help="0"><span>↷</span>Rehacer</button>
+    <button type="button" id="btn-hint" class="tool" data-help="1"><span>✦</span>Pista</button>
+    <button type="button" id="btn-autox" class="tool" data-help="1"><span>×</span>Xs</button>
+    <button type="button" id="btn-reset" class="tool" data-help="0"><span>⟲</span>Reiniciar</button>
+  </section>
+</main>
+
+<dialog id="dlg-win" class="dlg"></dialog>
+<dialog id="dlg-settings" class="dlg"></dialog>
+<dialog id="dlg-stats" class="dlg"></dialog>
+<div id="confetti" aria-hidden="true"></div>
+
+<script type="module" src="app.js"></script>
+</body>
+</html>
